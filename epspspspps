@@ -1,0 +1,245 @@
+-- ESP_RENDER.lua
+-- Put this in a separate file and load it with loadstring
+
+local espObjects = {}
+local lastESPUpdate = 0
+local ESP_UPDATE_INTERVAL = 0.05
+
+-- Helper function to create corner box UI
+local function createCornerBox(parent, color)
+    local cornerBox = Instance.new("Frame")
+    cornerBox.Name = "CornerBox"
+    cornerBox.BackgroundTransparency = 1
+    cornerBox.Size = UDim2.new(1, 0, 1, 0)
+    cornerBox.Parent = parent
+    
+    -- Create all 8 corner pieces
+    local corners = {
+        {0, 0, -3, "horizontal", 0.3, 0, 3},
+        {0, -3, 0, "vertical", 0, 3, 0.25},
+        {0.7, 0, -3, "horizontal", 0.3, 0, 3},
+        {1, 0, -3, "vertical", 0, 3, 0.25, true},
+        {0, 0, 0, "horizontal", 0.3, 0, 3, false, true},
+        {0, -3, 0, "vertical", 0, 3, 0.25, false, true},
+        {0.7, 0, 0, "horizontal", 0.3, 0, 3, true, true},
+        {1, 0, 0, "vertical", 0, 3, 0.25, true, true}
+    }
+    
+    for _, pos in ipairs(corners) do
+        local frame = Instance.new("Frame")
+        frame.BackgroundColor3 = color
+        frame.BorderSizePixel = 0
+        
+        if pos[4] == "horizontal" then
+            frame.Size = UDim2.new(pos[5], 0, 0, pos[7])
+            frame.Position = UDim2.new(pos[1], pos[2], pos[3], pos[6])
+        else
+            frame.Size = UDim2.new(0, pos[6], pos[5], 0)
+            frame.Position = UDim2.new(pos[1], pos[2], pos[3], pos[7])
+        end
+        
+        if pos[8] then frame.AnchorPoint = Vector2.new(1, 0) end
+        if pos[9] then frame.AnchorPoint = Vector2.new(0, 1) end
+        if pos[8] and pos[9] then frame.AnchorPoint = Vector2.new(1, 1) end
+        
+        frame.Parent = cornerBox
+    end
+    
+    return cornerBox
+end
+
+-- Helper function to create full box
+local function createFullBox(parent, color)
+    local fullBox = Instance.new("Frame")
+    fullBox.Name = "FullBox"
+    fullBox.BackgroundColor3 = color
+    fullBox.BackgroundTransparency = 0.8
+    fullBox.BorderSizePixel = 1
+    fullBox.BorderColor3 = color
+    fullBox.Size = UDim2.new(1, 0, 1, 0)
+    fullBox.Parent = parent
+    return fullBox
+end
+
+-- Main render loop
+task.spawn(function()
+    while true do
+        pcall(function()
+            local flags = _G.library_flags or {}
+            
+            if not flags.ESP_Enabled then
+                for _, objects in pairs(espObjects) do
+                    if objects.container then objects.container.Visible = false end
+                end
+                task.wait(0.1)
+                return
+            end
+            
+            local currentTime = tick()
+            if currentTime - lastESPUpdate < ESP_UPDATE_INTERVAL then
+                task.wait()
+                return
+            end
+            lastESPUpdate = currentTime
+            
+            local players = game:GetService("Players")
+            local localPlayer = players.LocalPlayer
+            local camera = workspace.CurrentCamera
+            
+            for _, player in ipairs(players:GetPlayers()) do
+                if player ~= localPlayer and player.Character then
+                    local character = player.Character
+                    local humanoid = character:FindFirstChildOfClass("Humanoid")
+                    local rootPart = character:FindFirstChild("HumanoidRootPart") or character:FindFirstChild("Head")
+                    
+                    if humanoid and humanoid.Health > 0 and rootPart then
+                        local screenPos, onScreen = camera:WorldToViewportPoint(rootPart.Position)
+                        
+                        if onScreen and screenPos.Z > 0 then
+                            local distance = (camera.CFrame.Position - rootPart.Position).Magnitude
+                            local boxHeight = math.clamp(120 / (distance / 50), 40, 200)
+                            local boxWidth = math.clamp(60 / (distance / 50), 30, 150)
+                            local boxPosition = Vector2.new(screenPos.X - boxWidth / 2, screenPos.Y - boxHeight / 2)
+                            
+                            if not espObjects[player] then
+                                local container = Instance.new("Frame")
+                                container.Name = "ESP_" .. player.Name
+                                container.BackgroundTransparency = 1
+                                container.Size = UDim2.new(0, boxWidth, 0, boxHeight)
+                                container.Position = UDim2.new(0, boxPosition.X, 0, boxPosition.Y)
+                                container.Parent = gethui()
+                                
+                                local boxType = flags.Box_Type or "Corner Box"
+                                local boxColor = (flags.Box_Color and flags.Box_Color.Color) or Color3.fromRGB(255, 255, 255)
+                                local box = (boxType == "Full Box") and createFullBox(container, boxColor) or createCornerBox(container, boxColor)
+                                
+                                local nameLabel = Instance.new("TextLabel")
+                                nameLabel.Name = "NameLabel"
+                                nameLabel.Text = player.DisplayName
+                                nameLabel.TextColor3 = (flags.Name_Color and flags.Name_Color.Color) or Color3.fromRGB(255, 255, 255)
+                                nameLabel.TextSize = 12
+                                nameLabel.Font = Enum.Font.SourceSansBold
+                                nameLabel.BackgroundTransparency = 1
+                                nameLabel.Size = UDim2.new(1, 0, 0, 16)
+                                nameLabel.Position = UDim2.new(0, 0, 0, -16)
+                                nameLabel.Parent = container
+                                
+                                local distanceLabel = Instance.new("TextLabel")
+                                distanceLabel.Name = "DistanceLabel"
+                                distanceLabel.TextColor3 = (flags.Distance_Color and flags.Distance_Color.Color) or Color3.fromRGB(255, 255, 255)
+                                distanceLabel.TextSize = 10
+                                distanceLabel.BackgroundTransparency = 1
+                                distanceLabel.Size = UDim2.new(1, 0, 0, 14)
+                                distanceLabel.Position = UDim2.new(0, 0, 1, 0)
+                                distanceLabel.Parent = container
+                                
+                                local weaponLabel = Instance.new("TextLabel")
+                                weaponLabel.Name = "WeaponLabel"
+                                weaponLabel.TextColor3 = (flags.Weapon_Color and flags.Weapon_Color.Color) or Color3.fromRGB(255, 255, 255)
+                                weaponLabel.TextSize = 10
+                                weaponLabel.BackgroundTransparency = 1
+                                weaponLabel.Size = UDim2.new(1, 0, 0, 14)
+                                weaponLabel.Position = UDim2.new(0, 0, 1, 14)
+                                weaponLabel.Parent = container
+                                
+                                local healthBarBg = Instance.new("Frame")
+                                healthBarBg.Name = "HealthBarBg"
+                                healthBarBg.BackgroundColor3 = Color3.fromRGB(0, 0, 0)
+                                healthBarBg.BackgroundTransparency = 0.5
+                                healthBarBg.Size = UDim2.new(0, 4, 1, 0)
+                                healthBarBg.Position = UDim2.new(0, -6, 0, 0)
+                                healthBarBg.Parent = container
+                                
+                                local healthBar = Instance.new("Frame")
+                                healthBar.Name = "HealthBar"
+                                healthBar.BackgroundColor3 = Color3.fromRGB(0, 255, 0)
+                                healthBar.Size = UDim2.new(1, 0, 1, 0)
+                                healthBar.Parent = healthBarBg
+                                
+                                espObjects[player] = {
+                                    container = container, box = box, nameLabel = nameLabel,
+                                    distanceLabel = distanceLabel, weaponLabel = weaponLabel,
+                                    healthBar = healthBar, healthBarBg = healthBarBg
+                                }
+                            else
+                                local objects = espObjects[player]
+                                objects.container.Size = UDim2.new(0, boxWidth, 0, boxHeight)
+                                objects.container.Position = UDim2.new(0, boxPosition.X, 0, boxPosition.Y)
+                                
+                                local boxesEnabled = flags.Boxes or false
+                                local namesEnabled = flags.Names or false
+                                local distanceEnabled = flags.Distance or false
+                                local weaponEnabled = flags.Weapon or false
+                                local healthbarEnabled = flags.Healthbar or false
+                                
+                                if objects.box then objects.box.Visible = boxesEnabled end
+                                objects.nameLabel.Visible = namesEnabled
+                                objects.distanceLabel.Visible = distanceEnabled
+                                if distanceEnabled then objects.distanceLabel.Text = math.floor(distance) .. " studs" end
+                                
+                                if weaponEnabled then
+                                    local tool = character:FindFirstChildOfClass("Tool")
+                                    objects.weaponLabel.Text = tool and tool.Name or "[Knife]"
+                                    objects.weaponLabel.Visible = true
+                                else
+                                    objects.weaponLabel.Visible = false
+                                end
+                                
+                                if healthbarEnabled then
+                                    local healthPercent = humanoid.Health / humanoid.MaxHealth
+                                    objects.healthBar.Size = UDim2.new(1, 0, healthPercent, 0)
+                                    objects.healthBar.Position = UDim2.new(0, 0, 1 - healthPercent, 0)
+                                    local lowColor = (flags.Health_Low and flags.Health_Low.Color) or Color3.fromRGB(255, 0, 0)
+                                    local highColor = (flags.Health_High and flags.Health_High.Color) or Color3.fromRGB(0, 255, 0)
+                                    objects.healthBar.BackgroundColor3 = lowColor:Lerp(highColor, healthPercent)
+                                    objects.healthBarBg.Visible = true
+                                else
+                                    objects.healthBarBg.Visible = false
+                                end
+                                
+                                local boxColor = (flags.Box_Color and flags.Box_Color.Color) or Color3.fromRGB(255, 255, 255)
+                                if objects.box then
+                                    if objects.box.Name == "CornerBox" then
+                                        for _, child in ipairs(objects.box:GetChildren()) do
+                                            if child:IsA("Frame") then child.BackgroundColor3 = boxColor end
+                                        end
+                                    elseif objects.box.Name == "FullBox" then
+                                        objects.box.BorderColor3 = boxColor
+                                    end
+                                end
+                                
+                                objects.nameLabel.TextColor3 = (flags.Name_Color and flags.Name_Color.Color) or Color3.fromRGB(255, 255, 255)
+                                objects.distanceLabel.TextColor3 = (flags.Distance_Color and flags.Distance_Color.Color) or Color3.fromRGB(255, 255, 255)
+                                objects.weaponLabel.TextColor3 = (flags.Weapon_Color and flags.Weapon_Color.Color) or Color3.fromRGB(255, 255, 255)
+                            end
+                        else
+                            if espObjects[player] then espObjects[player].container.Visible = false end
+                        end
+                    else
+                        if espObjects[player] then espObjects[player].container.Visible = false end
+                    end
+                else
+                    if espObjects[player] then espObjects[player].container.Visible = false end
+                end
+            end
+            
+            for player, objects in pairs(espObjects) do
+                if not player or not player.Parent then
+                    if objects.container then objects.container:Destroy() end
+                    espObjects[player] = nil
+                end
+            end
+        end)
+        task.wait(0.05)
+    end
+end)
+
+-- Clean up on player leave
+game:GetService("Players").PlayerRemoving:Connect(function(player)
+    if espObjects[player] then
+        if espObjects[player].container then espObjects[player].container:Destroy() end
+        espObjects[player] = nil
+    end
+end)
+
+print("ESP Renderer Loaded!")
